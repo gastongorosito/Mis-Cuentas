@@ -60,7 +60,7 @@ Reglas:
 - medio, uno de: ${MEDIOS.join(", ")}. Mercado Pago, Ualá, Naranja X, etc. = "Billetera virtual". Débito o transferencia = "Banco". Si no se sabe: "Efectivo".
 - fecha AAAA-MM-DD: la del ticket si se ve, si no hoy (o "ayer" si lo dice).
 - desc: comercio o detalle corto (máx 40 caracteres).
-Respondé SOLO con JSON válido, sin texto extra: {"movs":[{"tipo":"out","monto":3500,"cat":"Súper/comida","medio":"Efectivo","fecha":"${fecha}","desc":"Súper"}]}. Si no hay montos: {"movs":[]}. Si el PDF está protegido con contraseña o no se puede leer: {"movs":[],"error":"pdf_ilegible"}.`;
+Respondé SOLO con JSON válido, sin texto extra: {"movs":[{"tipo":"out","monto":3500,"cat":"Súper/comida","medio":"Efectivo","fecha":"${fecha}","desc":"Súper"}]}. Si es un RESUMEN DE TARJETA agregá además "resumen":{"tarjeta":"Visa BBVA","vencimiento":"AAAA-MM-DD","total_pesos":123.45,"total_usd":0} con el saldo a pagar del resumen. Si no hay montos: {"movs":[]}. Si el PDF está protegido con contraseña o no se puede leer: {"movs":[],"error":"pdf_ilegible"}.`;
 
   const content = [...docs.map(d => ({ type: "document", source: { type: "base64", media_type: "application/pdf", data: d.data } })), ...imgs.map(i => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } })), { type: "text", text: prompt }];
 
@@ -100,6 +100,13 @@ Respondé SOLO con JSON válido, sin texto extra: {"movs":[{"tipo":"out","monto"
       ...(+m.usd > 0 ? { usd: Math.round(+m.usd * 100) / 100 } : {}),
     };
   }).filter(m => m.monto > 0 || m.usd > 0);
-  return res.status(200).json({ movs, usados_hoy: usados });
+  const rs = data.resumen && typeof data.resumen === "object" ? data.resumen : null;
+  const resumen = rs ? {
+    tarjeta: String(rs.tarjeta || "Tarjeta").slice(0, 40),
+    vencimiento: /^\d{4}-\d{2}-\d{2}$/.test(rs.vencimiento || "") ? rs.vencimiento : null,
+    total_pesos: Math.max(0, +rs.total_pesos || 0),
+    total_usd: Math.max(0, +rs.total_usd || 0),
+  } : null;
+  return res.status(200).json({ movs, resumen, usados_hoy: usados });
 }
 
