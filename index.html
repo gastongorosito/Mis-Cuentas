@@ -197,6 +197,7 @@ input.big{font-family:"JetBrains Mono",monospace;font-size:24px;font-weight:600}
       <div id="accList"></div>
       <p class="small" id="cashMsg" style="margin:8px 0 0">Cada tantos días tocá "Contar" y poné lo que tenés de verdad. Si falta plata, queda como "Sin registrar".</p>
     </div>
+    <div class="card hide" id="topeAlert" style="background:var(--out-soft);cursor:pointer"></div>
     <div class="kpis">
       <div class="kpi"><div class="l">Ingresos</div><div class="v pos" id="kIn">$0</div><div class="d" id="kInD"></div></div>
       <div class="kpi"><div class="l">Gastos</div><div class="v neg" id="kOut">$0</div><div class="d" id="kOutD"></div></div>
@@ -216,7 +217,7 @@ input.big{font-family:"JetBrains Mono",monospace;font-size:24px;font-weight:600}
         <textarea id="qText" placeholder="Ej: gasté 3500 en el súper y 1200 de colectivo, cobré 20 lucas"></textarea>
         <button class="mic hide" id="qMic" aria-label="Dictar">🎙️</button>
       </div>
-      <label class="btn sec" style="display:flex;width:100%;justify-content:center;cursor:pointer;padding:12px;font-size:15px;margin-top:10px">📷 Foto de ticket o comprobante<input type="file" id="qFile" accept="image/*" multiple class="hide"></label>
+      <label class="btn sec" style="display:flex;width:100%;justify-content:center;cursor:pointer;padding:12px;font-size:15px;margin-top:10px">📷 Foto o 📄 PDF (ticket, resumen de tarjeta)<input type="file" id="qFile" accept="image/*,application/pdf" multiple class="hide"></label>
       <div class="small" id="qImgs" style="margin-top:4px;text-align:center"></div>
       <button class="btn" id="qGo">Interpretar</button>
       <div id="qPrev"></div>
@@ -258,7 +259,18 @@ input.big{font-family:"JetBrains Mono",monospace;font-size:24px;font-weight:600}
     <div class="card"><div class="flexb"><div><b>Copiar fijos del mes pasado</b><div class="small">Carga en este mes los gastos fijos del mes anterior.</div></div><button class="btn sec" id="copyFix">Copiar fijos</button></div></div>
   </section>
 
-  <section id="t-achicar" class="hide"><div class="card"><h2>Dónde podés achicar</h2><div id="rules"></div></div></section>
+  <section id="t-achicar" class="hide">
+    <div class="card"><h2>🎯 Topes del mes</h2>
+      <div id="topeList"></div>
+      <div style="display:grid;grid-template-columns:1.4fr 1fr auto;gap:8px;margin-top:12px;align-items:end">
+        <div><label for="tCat" style="margin-top:0">Categoría</label><select id="tCat"></select></div>
+        <div><label for="tMonto" style="margin-top:0">Tope ($/mes)</label><input id="tMonto" inputmode="decimal" placeholder="0"></div>
+        <button class="btn" id="tSave" style="margin:0;width:auto;padding:11px 14px">Guardar</button>
+      </div>
+      <p class="small" style="margin:8px 0 0">Te avisa al llegar al 80% y cuando te pasás. Cuenta todo lo de esa categoría, también lo de la tarjeta.</p>
+    </div>
+    <div class="card"><h2>Dónde podés achicar</h2><div id="rules"></div></div>
+  </section>
 
   <section id="t-deudas" class="hide">
     <div class="kpis" style="grid-template-columns:repeat(2,1fr)">
@@ -344,7 +356,7 @@ const MEDIOS=["Efectivo","Billetera virtual","Banco","Crédito"];
 const COLORS=["#2d5bd7","#c8442f","#1f8a5b","#b7791f","#7a4fd1","#0f8b8d","#d14f8a","#5f6b7a","#8a6d3b","#3a9d23","#c05621","#6b46c1","#718096"];
 const ACCS=[{k:"Efectivo",n:"💵 Efectivo"},{k:"Banco",n:"🏦 Banco"},{k:"Billetera virtual",n:"📱 Billetera virtual"}];
 
-let user=null, movs=[], deudas=[], goal=null;
+let user=null, movs=[], deudas=[], goal=null, topes={};
 let cur=new Date(); cur=new Date(cur.getFullYear(),cur.getMonth(),1);
 let ftype="out", fcat=null, dTipo="debo";
 const openBars={};
@@ -369,6 +381,7 @@ async function loadAll(){
   if(m.error||d.error){toast("No pude cargar tus datos");return;}
   movs=m.data.map(fromMov); deudas=d.data.map(fromDeuda);
   goal=p.data?{nombre:p.data.meta_nombre,total:+p.data.meta_total,mensual:+p.data.meta_mensual}:null;
+  topes=(p.data&&p.data.topes&&typeof p.data.topes==="object")?p.data.topes:{};
   renderAll();
 }
 async function addMov(m){
@@ -447,6 +460,7 @@ function renderRules(){
   const ds=s.byOut["Delivery/salidas"]||0;if(s.i&&ds/s.i>0.15)out.push(`🍔 Delivery/salidas se lleva el ${Math.round(ds/s.i*100)}% de tus ingresos. A la mitad te ahorrás ${fmt(ds/2)}.`);
   const sr=s.byOut["Sin registrar"]||0;if(sr)out.push(`🕳️ Se te fueron <b>${fmt(sr)}</b> sin saber en qué. Anotá apenas pagás.`);
   if(s.o&&s.vari/s.o>0.6)out.push(`🔧 El ${Math.round(s.vari/s.o*100)}% de tus gastos son variables: ahí está el margen para recortar.`);
+  const sinTope=top&&!(+topes[top[0]]>0);if(sinTope)out.push(`🎯 Ponele un tope a <b>${esc(top[0])}</b> arriba: es donde más se te va.`);
   if(!out.length)out.push("Todo en orden por ahora. Seguí cargando para tener mejores comparaciones.");
   $("rules").innerHTML=out.map(x=>`<p style="margin:0 0 10px">${x}</p>`).join("");
 }
@@ -477,9 +491,33 @@ function renderMeta(){
   const el=$("gProg");if(!goal||!goal.total){el.innerHTML='<div class="empty">Poné una meta y te muestro cuánto te falta.</div>';return;}
   const ah=movs.filter(m=>m.tipo==="out"&&m.cat==="Ahorro/inversión").reduce((a,m)=>a+m.monto,0),p=Math.min(100,ah/goal.total*100);
   const r=goal.mensual>0?Math.ceil(Math.max(0,goal.total-ah)/goal.mensual):null;
-  el.innerHTML=`<h2>${esc(goal.nombre||"Mi meta")}</h2><div class="flexb"><b style="font-family:'JetBrains Mono'">${fmt(ah)} / ${fmt(goal.total)}</b><span class="small">${p.toFixed(0)}%</span></div><div class="goal-track"><div class="goal-fill" style="width:${p}%"></div></div><p class="small">Cuenta como ahorro lo que cargues en <b>Ahorro/inversión</b>.</p>${r!==null?`<p>A ${fmt(goal.mensual)} por mes, llegás en <b>${r} ${r===1?"mes":"meses"}</b>.</p>`:""}`;
+  el.innerHTML=`<h2>${esc(goal.nombre||"Mi meta")}</h2><div class="flexb"><b style="font-family:'JetBrains Mono',monospace">${fmt(ah)} / ${fmt(goal.total)}</b><span class="small">${p.toFixed(0)}%</span></div><div class="goal-track"><div class="goal-fill" style="width:${p}%"></div></div><p class="small">Cuenta como ahorro lo que cargues en <b>Ahorro/inversión</b>.</p>${r!==null?`<p>A ${fmt(goal.mensual)} por mes, llegás en <b>${r} ${r===1?"mes":"meses"}</b>.</p>`:""}`;
 }
-function renderAll(){$("mLabel").textContent=cur.toLocaleDateString("es-AR",{month:"long",year:"numeric"});renderCuentas();renderResumen();renderMovs();renderRules();renderDeudas();renderMeta();}
+// ---------- topes ----------
+const gastoCat=(cat,d=cur)=>monthMovs(d).filter(m=>counts(m)&&m.tipo==="out"&&m.cat===cat).reduce((a,m)=>a+m.monto,0);
+const topeColor=p=>p>=1?"var(--out)":p>=0.8?"#d69e2e":"var(--in)";
+function renderTopes(){
+  const e=Object.entries(topes).filter(([,v])=>+v>0).map(([c,v])=>({c,v:+v,g:gastoCat(c)})).sort((a,b)=>b.g/b.v-a.g/a.v);
+  $("tCat").innerHTML=CATS_OUT.filter(c=>c!=="Sin registrar").map(c=>`<option>${esc(c)}</option>`).join("");
+  $("topeList").innerHTML=e.length?e.map(t=>{const p=t.g/t.v;return `<div style="padding:8px 0;border-bottom:1px solid var(--line)">
+    <div class="flexb"><b style="font-size:14px">${esc(t.c)}</b><span style="font-family:'JetBrains Mono',monospace;font-size:13px"><span style="color:${topeColor(p)};font-weight:600">${fmt(t.g)}</span> / ${fmt(t.v)}<button class="x" data-deltope="${esc(t.c)}" aria-label="Quitar tope" style="font-size:13px">✕</button></span></div>
+    <div class="goal-track" style="height:10px;margin:6px 0 3px"><div class="goal-fill" style="width:${Math.min(100,p*100).toFixed(1)}%;background:${topeColor(p)}"></div></div>
+    <div class="small">${p>=1?`🔴 Te pasaste ${fmt(t.g-t.v)}`:p>=0.8?`🟡 Vas por el ${Math.round(p*100)}% · te quedan ${fmt(t.v-t.g)}`:`🟢 Te quedan ${fmt(t.v-t.g)} (${Math.round(p*100)}% usado)`}</div></div>`;}).join(""):'<div class="empty">Todavía no pusiste topes. Empezá por tu gasto más grande.</div>';
+  const warn=e.filter(t=>t.g/t.v>=0.8);
+  $("topeAlert").classList.toggle("hide",!warn.length);
+  $("topeAlert").innerHTML=warn.length?`<b>🎯 ${warn.length===1?"Ojo con un tope":"Ojo con "+warn.length+" topes"}</b><div class="small" style="margin-top:4px;color:var(--ink)">${warn.map(t=>`${esc(t.c)}: ${Math.round(t.g/t.v*100)}%${t.g>t.v?" (te pasaste "+fmt(t.g-t.v)+")":""}`).join(" · ")}</div>`:"";
+}
+async function saveTopes(next){const {error}=await sb.from("perfil").upsert({user_id:user.id,topes:next});if(error){fail(error);return false;}topes=next;renderTopes();renderRules();return true;}
+$("tSave").onclick=async()=>{const c=$("tCat").value,v=parseNum($("tMonto").value);if(!(v>0)){toast("Poné un monto");return;}
+  if(await saveTopes({...topes,[c]:v})){$("tMonto").value="";toast(`Tope de ${c}: ${fmt(v)} ✓`);}};
+$("topeList").addEventListener("click",async e=>{const b=e.target.closest("[data-deltope]");if(!b||!confirm2(b,"¿Quitar?"))return;const n={...topes};delete n[b.dataset.deltope];if(await saveTopes(n))toast("Tope quitado");});
+$("topeAlert").onclick=()=>document.querySelector('#tabs [data-tab="achicar"]').click();
+function alertTopes(cats){const now=new Date(),d=new Date(now.getFullYear(),now.getMonth(),1);
+  for(const c of cats||[]){const v=+topes[c];if(!(v>0))continue;const p=gastoCat(c,d)/v;
+    if(p>=1){toast(`🔴 Te pasaste del tope de ${c} (${Math.round(p*100)}%)`);return;}
+    if(p>=0.8){toast(`🟡 Vas por el ${Math.round(p*100)}% del tope de ${c}`);return;}}}
+
+function renderAll(){$("mLabel").textContent=cur.toLocaleDateString("es-AR",{month:"long",year:"numeric"});renderCuentas();renderResumen();renderMovs();renderRules();renderDeudas();renderMeta();renderTopes();}
 
 // ---------- acciones ----------
 function drawCats(){const l=ftype==="in"?CATS_IN:CATS_OUT.filter(c=>c!=="Sin registrar");if(!l.includes(fcat))fcat=l[0];
@@ -493,7 +531,7 @@ $("fFecha").value=today();
 $("fSave").onclick=async()=>{const monto=parseNum($("fMonto").value);if(!(monto>0)){toast("Poné un monto válido");return;}
   $("fSave").disabled=true;
   try{await addMov({tipo:ftype,monto,cat:fcat,fecha:$("fFecha").value||today(),medio:$("fMedio").value,desc:$("fDesc").value.trim().slice(0,120),fijo:ftype==="out"&&$("fFijo").checked,reintegro:$("fNo").checked});
-    toast("Guardado ✓");$("fMonto").value="";$("fDesc").value="";$("fFijo").checked=false;$("fNo").checked=false;renderAll();$("fMonto").focus();}catch(e){fail(e);}finally{$("fSave").disabled=false;}};
+    toast("Guardado ✓");$("fMonto").value="";$("fDesc").value="";$("fFijo").checked=false;$("fNo").checked=false;renderAll();if(ftype==="out")setTimeout(()=>alertTopes([fcat]),1200);$("fMonto").focus();}catch(e){fail(e);}finally{$("fSave").disabled=false;}};
 $("fMonto").addEventListener("keydown",e=>{if(e.key==="Enter")$("fSave").click();});
 $("mFilter").onchange=renderMovs;
 
@@ -551,36 +589,48 @@ $("prevM").onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()-1,1);rende
 $("nextM").onclick=()=>{cur=new Date(cur.getFullYear(),cur.getMonth()+1,1);renderAll();};
 
 // ---------- carga rápida (IA) ----------
-let pending=[], qImgs=[];
+let pending=[], qImgs=[], qDocs=[];
+const readB64=f=>new Promise((ok,ko)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).split(",")[1]);r.onerror=ko;r.readAsDataURL(f);});
 function resizeImg(file){return new Promise((ok,ko)=>{const img=new Image(),u=URL.createObjectURL(file);
   img.onload=()=>{const max=1600,s=Math.min(1,max/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=Math.round(img.width*s);c.height=Math.round(img.height*s);
     c.getContext("2d").drawImage(img,0,0,c.width,c.height);URL.revokeObjectURL(u);ok({media_type:"image/jpeg",data:c.toDataURL("image/jpeg",0.8).split(",")[1]});};
   img.onerror=()=>{URL.revokeObjectURL(u);ko(new Error("img"));};img.src=u;});}
 $("qFile").onchange=async e=>{const files=[...e.target.files].slice(0,4);e.target.value="";if(!files.length)return;
-  $("qImgs").textContent="Preparando fotos…";try{qImgs=await Promise.all(files.map(resizeImg));$("qImgs").textContent=`${qImgs.length} foto(s) lista(s) ✓`;if(!$("qText").value.trim())$("qGo").click();}catch(_){qImgs=[];$("qImgs").textContent="No pude leer la foto";}};
-$("qGo").onclick=async()=>{const texto=$("qText").value.trim();if(!texto&&!qImgs.length){toast("Escribí, dictá o sacá una foto");return;}
+  const pdfs=files.filter(f=>f.type==="application/pdf"||/\.pdf$/i.test(f.name)).slice(0,2),imgs=files.filter(f=>f.type.startsWith("image/"));
+  const big=pdfs.find(f=>f.size>2.5*1024*1024);if(big){toast("El PDF es muy pesado (máx. 2,5 MB). Probá con capturas.");return;}
+  $("qImgs").textContent="Preparando archivos…";
+  try{qImgs=await Promise.all(imgs.map(resizeImg));qDocs=await Promise.all(pdfs.map(async f=>({media_type:"application/pdf",data:await readB64(f)})));
+    const parts=[];if(qDocs.length)parts.push(`${qDocs.length} PDF`);if(qImgs.length)parts.push(`${qImgs.length} foto(s)`);
+    $("qImgs").textContent=parts.join(" + ")+" listo ✓"+(qDocs.length?" · un resumen puede tardar unos segundos":"");
+    if(!$("qText").value.trim())$("qGo").click();}catch(_){qImgs=[];qDocs=[];$("qImgs").textContent="No pude leer el archivo";}};
+$("qGo").onclick=async()=>{const texto=$("qText").value.trim();if(!texto&&!qImgs.length&&!qDocs.length){toast("Escribí, dictá o subí una foto o PDF");return;}
   const {data:{session}}=await sb.auth.getSession();if(!session){toast("Volvé a iniciar sesión");return;}
-  $("qGo").disabled=true;$("qGo").textContent="Interpretando…";
-  try{const r=await fetch("/api/interpretar",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({texto,imagenes:qImgs,hoy:today()})});
+  $("qGo").disabled=true;$("qGo").textContent=qDocs.length?"Leyendo el PDF…":"Interpretando…";
+  try{const r=await fetch("/api/interpretar",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+session.access_token},body:JSON.stringify({texto,imagenes:qImgs,documentos:qDocs,hoy:today()})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok){toast(j.error||"No se pudo interpretar");return;}
-    pending=j.movs||[];if(!pending.length)toast("No encontré montos, probá de nuevo");else{qImgs=[];$("qImgs").textContent="";}
+    pending=j.movs||[];if(!pending.length)toast("No encontré montos, probá de nuevo");else{qImgs=[];qDocs=[];$("qImgs").textContent="";}
     drawPending();}catch(_){toast("Sin conexión, probá de nuevo");}
   finally{$("qGo").disabled=false;$("qGo").textContent="Interpretar";}};
 function drawPending(){
   if(!pending.length){$("qPrev").innerHTML="";return;}
   const opt=(l,v)=>l.map(x=>`<option${x===v?" selected":""}>${esc(x)}</option>`).join("");
-  $("qPrev").innerHTML=`<div class="prev">${pending.map((m,i)=>{const cats=m.tipo==="in"?CATS_IN:CATS_OUT.filter(c=>c!=="Sin registrar");return `<div class="edit" data-i="${i}" style="padding:10px 0;border-bottom:1px solid var(--line)">
+  const nUsd=pending.filter(m=>m.usd&&!(m.monto>0)).length;
+  const usdBar=pending.some(m=>m.usd)?`<div class="card" style="margin:12px 0 0;padding:12px;background:var(--acc-soft)"><b>💵 Hay ${pending.filter(m=>m.usd).length} consumo(s) en dólares</b><div class="small">Poné a cuánto pagaste el dólar y se completan solos.</div><div style="display:flex;gap:8px;margin-top:8px"><input id="qTc" inputmode="decimal" placeholder="$ por USD (ej: 1579)" style="flex:1"><button class="btn sec" id="qTcOk">Aplicar</button></div></div>`:"";
+  $("qPrev").innerHTML=usdBar+`<div class="prev">${pending.map((m,i)=>{const cats=m.tipo==="in"?CATS_IN:CATS_OUT.filter(c=>c!=="Sin registrar");return `<div class="edit" data-i="${i}" style="padding:10px 0;border-bottom:1px solid var(--line)">
     <div style="display:flex;gap:6px;align-items:center"><select data-f="tipo" style="width:auto;padding:7px;font-weight:600;color:${m.tipo==="in"?"var(--in)":"var(--out)"}"><option value="out"${m.tipo==="out"?" selected":""}>Gasto</option><option value="in"${m.tipo==="in"?" selected":""}>Ingreso</option></select>
-      <input data-f="monto" inputmode="decimal" value="${m.monto}" style="flex:1;font-family:'JetBrains Mono';font-weight:600;padding:7px"><button class="x" data-rm="${i}" aria-label="Quitar">✕</button></div>
+      <input data-f="monto" inputmode="decimal" value="${m.monto>0?m.monto:""}" placeholder="${m.usd?"USD "+m.usd+" → completá $":"Monto"}" style="flex:1;font-family:'JetBrains Mono',monospace;font-weight:600;padding:7px;${m.usd&&!(m.monto>0)?"border-color:var(--out)":""}"><button class="x" data-rm="${i}" aria-label="Quitar">✕</button></div>
     <input data-f="desc" value="${esc(m.desc)}" placeholder="Detalle" style="margin-top:6px;padding:7px">
     <div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:6px;margin-top:6px"><select data-f="cat" style="padding:7px">${opt(cats,m.cat)}</select><select data-f="medio" style="padding:7px">${opt(MEDIOS,m.medio)}</select><input data-f="fecha" type="date" value="${m.fecha}" style="padding:7px"></div></div>`;}).join("")}</div>
   <div class="btnrow"><button class="btn" id="qOk">Guardar ${pending.length===1?"":"los "+pending.length}</button><button class="btn sec" id="qNo">Cancelar</button></div>`;
-  $("qOk").onclick=async()=>{$("qOk").disabled=true;try{for(const m of pending)await addMov(m);toast(`Guardado${pending.length>1?"s "+pending.length:""} ✓`);pending=[];$("qText").value="";drawPending();renderAll();}catch(e){fail(e);$("qOk").disabled=false;}};
+  if($("qTcOk"))$("qTcOk").onclick=()=>{const tc=parseNum($("qTc").value);if(!(tc>0)){toast("Poné a cuánto el dólar");return;}
+    pending.forEach(m=>{if(m.usd){m.monto=Math.round(m.usd*tc*100)/100;if(!/USD/.test(m.desc))m.desc=(m.desc+` (USD ${m.usd})`).slice(0,60);}});drawPending();toast("Dólares convertidos ✓");};
+  $("qOk").onclick=async()=>{if(pending.some(m=>!(m.monto>0))){toast(`Faltan montos${nUsd?" (consumos en dólares)":""}: completalos o quitalos`);return;}
+    $("qOk").disabled=true;const cats=[...new Set(pending.filter(m=>m.tipo==="out").map(m=>m.cat))];try{for(const m of pending)await addMov({...m,usd:undefined});toast(`Guardado${pending.length>1?"s "+pending.length:""} ✓`);pending=[];$("qText").value="";drawPending();renderAll();alertTopes(cats);}catch(e){fail(e);$("qOk").disabled=false;}};
   $("qNo").onclick=()=>{pending=[];drawPending();};}
 $("qPrev").addEventListener("click",e=>{const b=e.target.closest("[data-rm]");if(b){pending.splice(+b.dataset.rm,1);drawPending();}});
 $("qPrev").addEventListener("change",e=>{const f=e.target.dataset.f,box=e.target.closest(".edit");if(!f||!box)return;const m=pending[+box.dataset.i];if(!m)return;
-  if(f==="monto"){const n=parseNum(e.target.value);if(n>0)m.monto=n;else{toast("Monto inválido");e.target.value=m.monto;}}
+  if(f==="monto"){const n=parseNum(e.target.value);if(n>0)m.monto=n;else if(e.target.value.trim()){toast("Monto inválido");e.target.value=m.monto>0?m.monto:"";}}
   else if(f==="tipo"){m.tipo=e.target.value;const c=m.tipo==="in"?CATS_IN:CATS_OUT;if(!c.includes(m.cat))m.cat="Otros";drawPending();}else m[f]=e.target.value;});
 $("qPrev").addEventListener("input",e=>{if(e.target.dataset.f==="desc"){const b=e.target.closest(".edit");if(b&&pending[+b.dataset.i])pending[+b.dataset.i].desc=e.target.value.slice(0,60);}});
 // dictado (Chrome / Android)
@@ -673,7 +723,7 @@ sb.auth.onAuthStateChange((ev,session)=>{
   if(recovering&&ev!=="SIGNED_OUT")return;
   const u=session?.user||null;if(u?.id===user?.id)return;user=u;
   $("vLogin").classList.toggle("hide",!!user);$("vApp").classList.toggle("hide",!user);
-  if(user){$("who").textContent="Conectado como "+user.email;loadAll();}else{movs=[];deudas=[];goal=null;}
+  if(user){$("who").textContent="Conectado como "+user.email;loadAll();}else{movs=[];deudas=[];goal=null;topes={};}
   recovering=false;});
 
 drawCats();drawDCat();

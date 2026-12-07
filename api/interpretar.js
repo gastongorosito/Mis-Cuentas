@@ -37,16 +37,21 @@ export default async function handler(req, res) {
   }
 
   // 2) Armar el pedido
-  const { texto = "", imagenes = [], hoy } = req.body || {};
+  const { texto = "", imagenes = [], documentos = [], hoy } = req.body || {};
+  const docs = (Array.isArray(documentos) ? documentos : []).slice(0, 2)
+    .filter(d => d && d.media_type === "application/pdf" && typeof d.data === "string" && d.data.length < 3_600_000);
   const imgs = (Array.isArray(imagenes) ? imagenes : []).slice(0, 4)
     .filter(i => i && /^image\/(jpeg|png|webp)$/.test(i.media_type) && typeof i.data === "string" && i.data.length < 3_000_000);
   const t = String(texto).slice(0, 1500);
-  if (!t.trim() && !imgs.length) return res.status(400).json({ error: "Mandá un texto o una foto" });
+  if (!t.trim() && !imgs.length && !docs.length) return res.status(400).json({ error: "Mandá un texto, una foto o un PDF" });
   const fecha = /^\d{4}-\d{2}-\d{2}$/.test(hoy || "") ? hoy : new Date().toISOString().slice(0, 10);
 
   const prompt = `Convertí esto en movimientos de plata de una persona en Argentina. Hoy es ${fecha}.
-Texto del usuario: """${t || "(ver imágenes)"}"""
-${imgs.length ? `Hay ${imgs.length} imagen(es). Si es un TICKET o factura: un solo gasto por el TOTAL. Si es un RESUMEN DE TARJETA: cada consumo es un gasto con medio "Crédito" (en cuotas, el monto de la cuota), ignorá pagos y saldos anteriores, impuestos/intereses van como "Intereses/comisiones". Si es un comprobante de transferencia: un movimiento con medio "Banco" o "Billetera virtual".` : ""}
+Texto del usuario: """${t || "(ver archivos adjuntos)"}"""
+${imgs.length || docs.length ? `Hay ${imgs.length} imagen(es) y ${docs.length} PDF adjunto(s).
+- Si es un TICKET o factura: un solo gasto por el TOTAL.
+- Si es un RESUMEN DE TARJETA DE CRÉDITO: cada consumo del período es un gasto con medio "Crédito". Usá como fecha la FECHA DE VENCIMIENTO del resumen (así cuenta en el mes en que se paga) y poné la fecha del consumo al principio de desc (ej: "12/10 Shell"). En cuotas, el monto es SOLO la cuota de este resumen y agregá "(cuota 3/6)" en desc. IGNORÁ el pago del resumen anterior, saldos anteriores, créditos por devolución de percepciones y el "pago mínimo". Impuestos, IVA, sellos, percepciones e intereses del período: un solo gasto "Intereses/comisiones" con la suma. Consumos en dólares: poné "usd" con el monto en dólares y monto 0 (el usuario completa los pesos), salvo que el resumen muestre el monto ya convertido a pesos.
+- Si es un comprobante de transferencia: un movimiento con medio "Banco" o "Billetera virtual".` : ""}
 Reglas:
 - "luca"/"lucas" = mil (20 lucas = 20000). Montos en pesos, número sin símbolos.
 - tipo "out" si gastó/pagó/compró; "in" si cobró/vendió/le pagaron.
@@ -55,9 +60,9 @@ Reglas:
 - medio, uno de: ${MEDIOS.join(", ")}. Mercado Pago, Ualá, Naranja X, etc. = "Billetera virtual". Débito o transferencia = "Banco". Si no se sabe: "Efectivo".
 - fecha AAAA-MM-DD: la del ticket si se ve, si no hoy (o "ayer" si lo dice).
 - desc: comercio o detalle corto (máx 40 caracteres).
-Respondé SOLO con JSON válido, sin texto extra: {"movs":[{"tipo":"out","monto":3500,"cat":"Súper/comida","medio":"Efectivo","fecha":"${fecha}","desc":"Súper"}]}. Si no hay montos: {"movs":[]}.`;
+Respondé SOLO con JSON válido, sin texto extra: {"movs":[{"tipo":"out","monto":3500,"cat":"Súper/comida","medio":"Efectivo","fecha":"${fecha}","desc":"Súper"}]}. Si no hay montos: {"movs":[]}. Si el PDF está protegido con contraseña o no se puede leer: {"movs":[],"error":"pdf_ilegible"}.`;
 
-  const content = [...imgs.map(i => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } })), { type: "text", text: prompt }];
+  const content = [...docs.map(d => ({ type: "document", source: { type: "base64", media_type: "application/pdf", data: d.data } })), ...imgs.map(i => ({ type: "image", source: { type: "base64", media_type: i.media_type, data: i.data } })), { type: "text", text: prompt }];
 
   // 3) Llamar a Claude
   // Toma solo la clave (sk-ant-...) aunque se haya pegado texto de más
@@ -69,7 +74,7 @@ Respondé SOLO con JSON válido, sin texto extra: {"movs":[{"tipo":"out","monto"
     r = await fetch("https://api.anthropic.com/v1/messages", {
       method: "POST",
       headers: { "x-api-key": KEY, "anthropic-version": "2023-06-01", "content-type": "application/json" },
-      body: JSON.stringify({ model: MODEL, max_tokens: 2000, messages: [{ role: "user", content }] }),
+      body: JSON.stringify({ model: MODEL, max_tokens: docs.length ? 6000 : 2000, messages: [{ role: "user", content }] }),
     });
   } catch (e) { console.error("Error de red llamando a la IA:", e && e.name); return res.status(502).json({ error: "No se pudo conectar con la IA. Probá en un rato." }); }
   const out = await r.json().catch(() => null);
@@ -83,7 +88,8 @@ Respondé SOLO con JSON válido, sin texto extra: {"movs":[{"tipo":"out","monto"
   let data; try { data = JSON.parse((txt.match(/\{[\s\S]*\}/) || ["{}"])[0]); } catch { data = {}; }
 
   // 4) Limpiar y devolver
-  const movs = (Array.isArray(data.movs) ? data.movs : []).slice(0, 40).map(m => {
+  if (data.error === "pdf_ilegible") return res.status(422).json({ error: "No pude leer el PDF (puede tener contraseña). Probá con una captura de pantalla del resumen." });
+  const movs = (Array.isArray(data.movs) ? data.movs : []).slice(0, 80).map(m => {
     const tipo = m.tipo === "in" ? "in" : "out", cats = tipo === "in" ? CATS_IN : CATS_OUT;
     return {
       tipo, monto: Math.abs(Math.round((+m.monto || 0) * 100) / 100),
@@ -91,8 +97,9 @@ Respondé SOLO con JSON válido, sin texto extra: {"movs":[{"tipo":"out","monto"
       medio: normMedio(m.medio),
       fecha: /^\d{4}-\d{2}-\d{2}$/.test(m.fecha || "") ? m.fecha : fecha,
       desc: String(m.desc || "").slice(0, 60),
+      ...(+m.usd > 0 ? { usd: Math.round(+m.usd * 100) / 100 } : {}),
     };
-  }).filter(m => m.monto > 0);
+  }).filter(m => m.monto > 0 || m.usd > 0);
   return res.status(200).json({ movs, usados_hoy: usados });
 }
 
