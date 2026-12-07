@@ -50,7 +50,7 @@ export default async function handler(req, res) {
 Texto del usuario: """${t || "(ver archivos adjuntos)"}"""
 ${imgs.length || docs.length ? `Hay ${imgs.length} imagen(es) y ${docs.length} PDF adjunto(s).
 - Si es un TICKET o factura: un solo gasto por el TOTAL.
-- Si es un RESUMEN DE TARJETA DE CRÉDITO: cada consumo del período es un gasto con medio "Crédito". Usá como fecha la FECHA DE VENCIMIENTO del resumen (así cuenta en el mes en que se paga) y poné la fecha del consumo al principio de desc (ej: "12/10 Shell"). En cuotas, el monto es SOLO la cuota de este resumen y agregá "(cuota 3/6)" en desc. IGNORÁ el pago del resumen anterior, saldos anteriores, créditos por devolución de percepciones y el "pago mínimo". Impuestos, IVA, sellos, percepciones e intereses del período: un solo gasto "Intereses/comisiones" con la suma. Consumos en dólares: poné "usd" con el monto en dólares y monto 0 (el usuario completa los pesos), salvo que el resumen muestre el monto ya convertido a pesos.
+- Si es un RESUMEN DE TARJETA DE CRÉDITO: cada consumo del período es un gasto con medio "Crédito". Usá como fecha la FECHA DE VENCIMIENTO del resumen (así cuenta en el mes en que se paga) y poné la fecha del consumo al principio de desc (ej: "12/10 Shell"). En cuotas, el monto es SOLO la cuota de este resumen y agregá "(cuota 3/6)" en desc. IGNORÁ el pago del resumen anterior, saldos anteriores, créditos por devolución de percepciones y el "pago mínimo". Impuestos, IVA, sellos, percepciones e intereses del período: un solo gasto "Intereses/comisiones" con la suma. CONSUMOS EN DÓLARES (los que tienen importe en la columna DÓLARES/U$S o dicen "USD" en la descripción): SIEMPRE incluilos en movs con "usd": <importe en dólares> y "monto": 0. Nunca los omitas ni pongas los dólares como si fueran pesos. BONIFICACIONES o devoluciones del período (ej. "BONIF. PROMO CUOTA SOCIAL"): devolvé cada una como tipo "in", cat "Otros", medio "Crédito", desc "Bonificación ..." con el importe en positivo. En "resumen", total_pesos es el SALDO ACTUAL en pesos a pagar y total_usd es el SALDO ACTUAL en dólares a pagar (puede ser menor que la suma de consumos en dólares).
 - Si es un comprobante de transferencia: un movimiento con medio "Banco" o "Billetera virtual".` : ""}
 Reglas:
 - "luca"/"lucas" = mil (20 lucas = 20000). Montos en pesos, número sin símbolos.
@@ -91,6 +91,12 @@ Respondé SOLO con JSON válido, sin texto extra: {"movs":[{"tipo":"out","monto"
   if (data.error === "pdf_ilegible") return res.status(422).json({ error: "No pude leer el PDF (puede tener contraseña). Probá con una captura de pantalla del resumen." });
   const movs = (Array.isArray(data.movs) ? data.movs : []).slice(0, 80).map(m => {
     const tipo = m.tipo === "in" ? "in" : "out", cats = tipo === "in" ? CATS_IN : CATS_OUT;
+    // Rescate de dólares: si la descripción dice USD y no vino "usd", lo sacamos de ahí
+    if (!(+m.usd > 0)) {
+      const mm = String(m.desc || "").match(/(?:USD|U\$S|US\$)\s*([\d]+(?:[.,]\d{1,2})?)/i);
+      if (mm) { m.usd = parseFloat(mm[1].replace(",", ".")); if (+m.monto > 0 && +m.monto < 1000) m.monto = 0; }
+      else if (/\b(USD|U\$S)\b/i.test(String(m.desc || "")) && +m.monto > 0 && +m.monto < 1000) { m.usd = +m.monto; m.monto = 0; }
+    }
     return {
       tipo, monto: Math.abs(Math.round((+m.monto || 0) * 100) / 100),
       cat: cats.includes(m.cat) ? m.cat : "Otros",

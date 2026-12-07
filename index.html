@@ -129,7 +129,7 @@ input.big{font-family:"JetBrains Mono",monospace;font-size:24px;font-weight:600}
 .total{gap:10px;flex-wrap:wrap}
 .hist{margin:8px 0 2px;background:var(--bg);border-radius:10px;padding:2px 10px}.hist .hr{display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:13px}.hist .hr:last-child{border-bottom:0}.hist .hr .d{color:var(--muted);min-width:44px}.hist .hr .m{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.hist .hr .v{font-family:"JetBrains Mono",monospace;font-weight:600;white-space:nowrap}
 .rs .rr{display:grid;grid-template-columns:22px 1fr auto;gap:4px 8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
-.rs .rr:last-child{border-bottom:0}.rs .rr.off{opacity:.45}
+.rs .rr:last-child{border-bottom:0}.rs .rr.off{opacity:.45;padding:5px 0}.rs .rr.off .rc{display:none}
 .rs .rr input[type=checkbox]{width:18px;height:18px;margin:0}
 .rs .rd{min-width:0;font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rs .rv{font-family:"JetBrains Mono",monospace;font-weight:600;font-size:13px;white-space:nowrap;text-align:right}
@@ -679,17 +679,18 @@ const keyWords=s=>String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/
 function learnCat(desc,fallback){const ws=keyWords(desc);if(!ws.length)return fallback;
   const hist=movs.filter(m=>m.tipo==="out"&&!m.reintegro).sort((a,b)=>(b.fecha||"").localeCompare(a.fecha||""));
   for(const w of ws){const m=hist.find(x=>keyWords(x.desc).includes(w));if(m)return m.cat;}return fallback;}
-function isDup(m,venc){const k=(venc||m.fecha||"").slice(0,7);const ws=keyWords(m.desc);
+function isDup(m,venc){if(m.tipo!=="out")return false;const k=(venc||m.fecha||"").slice(0,7);const ws=keyWords(m.desc);
   return movs.some(x=>x.medio==="Crédito"&&x.tipo==="out"&&(x.fecha||"").slice(0,7)===k&&((m.monto>0&&Math.abs(x.monto-m.monto)<1)||(ws.length&&keyWords(x.desc).some(w=>ws.includes(w))&&m.monto>0&&Math.abs(x.monto-m.monto)/m.monto<0.02)));}
 function openResumen(info,items){
   const venc=info.vencimiento||items.find(m=>m.fecha)?.fecha||today();
-  RS={tarjeta:info.tarjeta||"Tarjeta",venc,items:items.map(m=>{const cat=m.tipo==="out"?learnCat(m.desc,m.cat):m.cat;const dup=isDup(m,venc);return{...m,cat,on:!dup&&m.tipo==="out",dup};}),
-    usdMedio:"Banco",tc:"",desde:"Banco",totalPesos:info.total_pesos||0};
+  RS={tarjeta:info.tarjeta||"Tarjeta",venc,items:items.map(m=>{const cat=m.tipo==="out"?learnCat(m.desc,m.cat):m.cat;const dup=isDup(m,venc);return{...m,cat,on:!dup,dup};}),
+    usdMedio:"Banco",tc:"",desde:"Banco",totalPesos:info.total_pesos||0,totalUsd:info.total_usd||0,usdPagar:null};
   drawResumen();$("qPrev").scrollIntoView({behavior:"smooth",block:"start"});}
 function rsTotals(){const it=RS.items.filter(m=>m.tipo==="out");const tc=parseNum(RS.tc)||0;
   const pesosAll=it.filter(m=>!m.usd).reduce((a,m)=>a+m.monto,0),usdAll=it.filter(m=>m.usd).reduce((a,m)=>a+m.usd,0);
   const onP=it.filter(m=>m.on&&!m.usd).reduce((a,m)=>a+m.monto,0),onU=it.filter(m=>m.on&&m.usd).reduce((a,m)=>a+m.usd,0);
-  return{pesosAll,usdAll,onP,onU,tc,pagoPesos:RS.pagoPesos!=null?RS.pagoPesos:(RS.totalPesos>0?RS.totalPesos:pesosAll)};}
+  const usdPagar=RS.usdPagar!=null?RS.usdPagar:(RS.totalUsd>0?RS.totalUsd:usdAll);
+  return{pesosAll,usdAll,onP,onU,tc,usdPagar,pagoPesos:RS.pagoPesos!=null?RS.pagoPesos:(RS.totalPesos>0?RS.totalPesos:pesosAll)};}
 function drawResumen(){
   if(!RS){$("qPrev").innerHTML="";return;}
   const t=rsTotals(),cats=CATS_OUT.filter(c=>c!=="Sin registrar"),opt=(l,v)=>l.map(x=>`<option${x===v?" selected":""}>${esc(x)}</option>`).join("");
@@ -700,14 +701,17 @@ function drawResumen(){
     ${RS.items.map((m,i)=>`<div class="rr${m.on?"":" off"}">
       <input type="checkbox" data-ron="${i}"${m.on?" checked":""} aria-label="Incluir">
       <div class="rd" title="${esc(m.desc)}">${esc(m.desc||m.cat)}${m.dup?' <span class="tag dup">ya cargado</span>':""}</div>
-      <div class="rv">${m.usd?"USD "+m.usd.toLocaleString("es-AR"):fmt(m.monto)}</div>
+      <div class="rv" style="${m.tipo==="in"?"color:var(--in)":""}">${m.tipo==="in"?"+":""}${m.usd?"USD "+m.usd.toLocaleString("es-AR"):fmt(m.monto)}</div>
       <div class="rc"><select data-rcat="${i}">${opt(m.tipo==="in"?CATS_IN:cats,m.cat)}</select>${m.usd&&t.tc?`<span class="small">= ${fmt(m.usd*t.tc)}</span>`:""}</div></div>`).join("")}
     ${t.usdAll?`<div style="margin-top:12px;padding:12px;border-radius:10px;background:var(--acc-soft)">
-      <b>💵 USD ${t.usdAll.toLocaleString("es-AR")} en dólares</b>
+      <b>💵 Consumos en dólares: USD ${t.usdAll.toLocaleString("es-AR")}</b>
       <div style="margin-top:6px"><div><label style="margin-top:0">¿Cómo los pagaste?</label><select id="rsUsdM">${[["Banco","Compré dólares desde el banco"],["Efectivo","Compré con efectivo"],["Billetera virtual","Desde la billetera"],["Propios","Con dólares que ya tenía"]].map(([v,l])=>`<option value="${v}"${RS.usdMedio===v?" selected":""}>${l}</option>`).join("")}</select></div>
-      <div><label>¿A cuánto el dólar?</label><input id="rsTc" inputmode="decimal" placeholder="Ej: 1579" value="${esc(RS.tc)}"></div></div></div>`:""}
+      <div class="grid2"><div><label>¿A cuánto el dólar?</label><input id="rsTc" inputmode="decimal" placeholder="Ej: 1579" value="${esc(RS.tc)}"></div>
+      <div><label>USD a pagar</label><input id="rsUsdP" inputmode="decimal" value="${t.usdPagar}"></div></div>
+      ${t.usdPagar<t.usdAll?`<div class="small" style="margin-top:4px">El resumen pide pagar menos dólares que los consumidos (parte ya se cubrió con el pago anterior).</div>`:""}</div></div>`:""}
     <div class="grid2" style="margin-top:10px"><div><label>Pago en pesos desde</label><select id="rsDesde">${opt(["Banco","Billetera virtual","Efectivo"],RS.desde)}</select></div>
       <div><label>Monto pagado ($)</label><input id="rsPago" inputmode="decimal" value="${Math.round(t.pagoPesos*100)/100}"></div></div>
+    <div class="small" style="margin-top:4px">💡 Es lo que te debita el banco (el total del resumen). No baja al destildar: destildar solo evita contar ese consumo como gasto, pero igual lo pagás. Si pagaste otro monto (por ej. el mínimo), cambialo acá.</div>
     <div class="small" style="margin-top:8px">Los consumos quedan en <b>💳 Tarjeta</b> (fecha de vencimiento) y el pago se descuenta de <b>${esc(RS.desde)}</b>${t.usdAll&&RS.usdMedio!=="Propios"?(RS.usdMedio===RS.desde?" (pesos y dólares)":` y los dólares de <b>${esc(RS.usdMedio)}</b>`):""}.</div>
     <div class="btnrow"><button class="btn" id="rsOk">Guardar ${nOn} consumo${nOn===1?"":"s"}</button><button class="btn sec" id="rsNo">Cancelar</button></div></div>`;
   $("rsNo").onclick=()=>{RS=null;drawResumen();};
@@ -719,6 +723,7 @@ $("qPrev").addEventListener("change",e=>{if(!RS)return;const t=e.target;
   else if(t.id==="rsUsdM"){RS.usdMedio=t.value;drawResumen();}
   else if(t.id==="rsTc"){RS.tc=t.value;drawResumen();}
   else if(t.id==="rsDesde"){RS.desde=t.value;drawResumen();}
+  else if(t.id==="rsUsdP"){const n=parseNum(t.value);RS.usdPagar=n>=0?n:null;drawResumen();}
   else if(t.id==="rsPago"){const n=parseNum(t.value);RS.pagoPesos=n>=0?n:null;drawResumen();}});
 async function saveResumen(){const t=rsTotals();
   if(t.usdAll&&!(t.tc>0)){toast("Poné a cuánto pagaste el dólar");$("rsTc")?.focus();return;}
@@ -728,7 +733,7 @@ async function saveResumen(){const t=rsTotals();
     for(const m of on){const monto=m.usd?Math.round(m.usd*t.tc*100)/100:m.monto;
       await addMov({tipo:m.tipo,monto,cat:m.cat,fecha:RS.venc,medio:m.tipo==="out"?"Crédito":m.medio,desc:(m.desc+(m.usd&&!/USD/.test(m.desc)?` (USD ${m.usd})`:"")).slice(0,60)});}
     if(t.pagoPesos>0)await addMov({tipo:"out",monto:t.pagoPesos,cat:"Otros",fecha:RS.venc,medio:RS.desde,desc:`Pago resumen ${RS.tarjeta} (los gastos están en Tarjeta)`.slice(0,60),reintegro:true});
-    if(t.usdAll&&RS.usdMedio!=="Propios")await addMov({tipo:"out",monto:Math.round(t.usdAll*t.tc*100)/100,cat:"Otros",fecha:RS.venc,medio:RS.usdMedio,desc:`Dólares resumen ${RS.tarjeta}: USD ${t.usdAll} a $${t.tc}`.slice(0,60),reintegro:true});
+    if(t.usdAll&&t.usdPagar>0&&RS.usdMedio!=="Propios")await addMov({tipo:"out",monto:Math.round(t.usdPagar*t.tc*100)/100,cat:"Otros",fecha:RS.venc,medio:RS.usdMedio,desc:`Dólares resumen ${RS.tarjeta}: USD ${t.usdPagar} a $${t.tc}`.slice(0,60),reintegro:true});
     toast(`Resumen guardado: ${on.length} consumos ✓`);RS=null;drawResumen();renderAll();setTimeout(()=>alertTopes(cats),1500);
   }catch(e){fail(e);$("rsOk").disabled=false;$("rsOk").textContent="Reintentar";}}
 
